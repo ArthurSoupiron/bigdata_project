@@ -1,0 +1,4 @@
+# Deja presents sur l'image Onyxia jupyter-pyspark ; a installer sinon
+pyspark>=3.5
+duckdb>=1.1
+pandas>=2.0
