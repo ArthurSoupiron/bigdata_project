@@ -1,0 +1,57 @@
+# Create/update configuration (BUCKET and AWS_S3_ENDPOINT must be set in the shell):
+# kubectl create configmap openflights-verify-config --from-literal=BUCKET="$BUCKET" --from-literal=PREFIX="${PREFIX:-bigdata_project}" --from-literal=AWS_S3_ENDPOINT="$AWS_S3_ENDPOINT" --from-file=03_verify.py=src/03_verify.py --dry-run=client -o yaml | kubectl apply -f -
+# S3_CREDENTIALS_FILE must point to a protected KEY=VALUE env file; do not put credentials in this repository.
+# kubectl create secret generic openflights-s3 --from-env-file="$S3_CREDENTIALS_FILE" --dry-run=client -o yaml | kubectl apply -f -
+# kubectl apply -f k8s/verify-job.yaml
+# kubectl logs job/openflights-verify
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: openflights-verify
+spec:
+  backoffLimit: 1
+  template:
+    metadata:
+      labels:
+        app: openflights-verify
+    spec:
+      restartPolicy: Never
+      containers:
+        - name: verify
+          image: python:3.12-slim
+          command:
+            - sh
+            - -c
+            - pip install --no-cache-dir duckdb && python /app/03_verify.py "s3://${BUCKET}/${PREFIX}/raw/openflights"
+          envFrom:
+            - configMapRef:
+                name: openflights-verify-config
+          env:
+            - name: AWS_ACCESS_KEY_ID
+              valueFrom:
+                secretKeyRef:
+                  name: openflights-s3
+                  key: AWS_ACCESS_KEY_ID
+            - name: AWS_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: openflights-s3
+                  key: AWS_SECRET_ACCESS_KEY
+            - name: AWS_SESSION_TOKEN
+              valueFrom:
+                secretKeyRef:
+                  name: openflights-s3
+                  key: AWS_SESSION_TOKEN
+                  optional: true
+          volumeMounts:
+            - name: verifier-script
+              mountPath: /app/03_verify.py
+              subPath: 03_verify.py
+              readOnly: true
+      volumes:
+        - name: verifier-script
+          configMap:
+            name: openflights-verify-config
+            items:
+              - key: 03_verify.py
+                path: 03_verify.py
