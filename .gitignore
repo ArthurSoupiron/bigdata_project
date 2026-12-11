@@ -1,5 +1,6 @@
 logs/
 __pycache__/
 *.dat
+data_local/
 spark-warehouse/
 .ipynb_checkpoints/
