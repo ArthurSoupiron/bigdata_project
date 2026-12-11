@@ -40,7 +40,8 @@ def main() -> None:
         airports_path = CLEAN.rstrip("/") + "/airports"
         routes_path = CLEAN.rstrip("/") + "/routes"
         airports = spark.read.parquet(airports_path)
-        routes = filter_inconsistent_routes(spark.read.parquet(routes_path))
+        routes = spark.read.parquet(routes_path)
+        consistent_routes = filter_inconsistent_routes(routes)
 
         airport_lookup = (
             airports.select(
@@ -64,17 +65,30 @@ def main() -> None:
             .dropna()
             .dropDuplicates(["src_id", "dst_id"])
         )
-        direct_routes = (
-            route_pairs.join(
-                airport_lookup.select(F.col("airport_id").alias("src_id")),
-                on="src_id",
-                how="inner",
+
+        def valid_airport_pairs(route_data):
+            return (
+                route_data.join(
+                    airport_lookup.select(F.col("airport_id").alias("src_id")),
+                    on="src_id",
+                    how="inner",
+                )
+                .join(
+                    airport_lookup.select(F.col("airport_id").alias("dst_id")),
+                    on="dst_id",
+                    how="inner",
+                )
             )
-            .join(
-                airport_lookup.select(F.col("airport_id").alias("dst_id")),
-                on="dst_id",
-                how="inner",
+
+        direct_routes = valid_airport_pairs(route_pairs)
+        consistent_direct_routes = valid_airport_pairs(
+            consistent_routes.filter(F.col("stops").cast("int") == 0)
+            .select(
+                F.col("src_id").cast("long").alias("src_id"),
+                F.col("dst_id").cast("long").alias("dst_id"),
             )
+            .dropna()
+            .dropDuplicates(["src_id", "dst_id"])
         )
 
         top_hubs = (
@@ -124,7 +138,7 @@ def main() -> None:
             F.col("lon").alias("dst_lon"),
         )
         longest_routes = (
-            direct_routes.join(src_airports, on="src_id", how="inner")
+            consistent_direct_routes.join(src_airports, on="src_id", how="inner")
             .join(dst_airports, on="dst_id", how="inner")
             .filter(
                 F.col("src_lat").isNotNull()
